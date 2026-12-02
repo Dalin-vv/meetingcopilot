@@ -150,6 +150,22 @@ export interface AppInfo {
   packaged: boolean;
 }
 
+export type TrialExpiryReason =
+  | 'elapsed'
+  | 'clock-rollback'
+  | 'missing-install-record'
+  | 'invalid-install-record';
+
+/** Main-process authority for the offline, installer-started trial. */
+export interface TrialStatus {
+  state: 'active' | 'expired';
+  installedAt: number | null;
+  expiresAt: number | null;
+  /** Display value: ceil(remaining milliseconds / one second). */
+  remainingSeconds: number;
+  reason?: TrialExpiryReason;
+}
+
 export interface SettingsFile {
   version: 2;
   /** first-run wizard state; added in v2 (migrated files are grandfathered) */
@@ -523,6 +539,10 @@ export interface ConversationExportResult {
 // ---------- IPC channel names ----------
 
 export const IPC = {
+  /** invoke: () => TrialStatus — authoritative state from the main process */
+  trialGet: 'trial:get',
+  /** main -> renderer: TrialStatus (second changes and exact expiry) */
+  trialEvent: 'trial:event',
   /** renderer -> main, fire and forget: (ArrayBuffer pcmF32, captureTs, Speaker) */
   capturePcm: 'capture:pcm',
   /** invoke: (text) => string — cheap one-shot translation to Chinese (inline, off-session) */

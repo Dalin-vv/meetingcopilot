@@ -338,6 +338,7 @@ export async function runProviderTest(
   req: ProviderTestRequest,
   apiKey: string,
   deps: ProviderTestDeps = defaultProviderTestDeps,
+  externalSignal?: AbortSignal,
 ): Promise<ProviderTestResult> {
   const ctx: ProviderErrorContext = { capability: req.capability, providerId: req.providerId };
 
@@ -345,6 +346,9 @@ export async function runProviderTest(
   if (!apiKey && !isLocalWsEndpoint(req.baseUrl)) return staticFailure('INVALID_KEY');
 
   const ac = new AbortController();
+  const abortFromTrial = () => ac.abort();
+  if (externalSignal?.aborted) ac.abort();
+  else externalSignal?.addEventListener('abort', abortFromTrial, { once: true });
   const timer = setTimeout(() => ac.abort(), deps.timeoutMs);
   timer.unref?.();
   const started = deps.now();
@@ -356,6 +360,7 @@ export async function runProviderTest(
     return failResult(ac.signal.aborted ? timeoutError() : e, ctx, deps.now() - started);
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', abortFromTrial);
   }
 }
 

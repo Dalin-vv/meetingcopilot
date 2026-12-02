@@ -15,6 +15,7 @@ import {
   type PublicSettings,
   type SessionsFile,
   type SettingsPatch,
+  type TrialStatus,
   type TrayCommandPayload,
 } from '../shared/protocol';
 
@@ -22,6 +23,8 @@ export interface McApi {
   readonly platform: NodeJS.Platform;
   getSettings(): Promise<PublicSettings>;
   setSettings(patch: SettingsPatch): Promise<PublicSettings>;
+  getTrialStatus(): Promise<TrialStatus>;
+  onTrialStatus(cb: (status: TrialStatus) => void): () => void;
   /** first-run wizard state (the main window only reads it / dismisses the
    * upgrade notice — completing onboarding belongs to the setup window) */
   getOnboarding(): Promise<OnboardingState>;
@@ -83,7 +86,7 @@ export interface McApi {
   /** plaintext support report, built locally on request. Contains no keys, no
    * transcripts and no knowledge-base text — safe to paste into an issue. */
   getDiagnostics(): Promise<string>;
-  /** reveal %APPDATA%/MeetingCopilot (settings, sessions, knowledge) */
+  /** reveal this build's isolated userData (settings, sessions, knowledge) */
   openLogsFolder(): Promise<boolean>;
   hide(): void;
   quit(): void;
@@ -93,6 +96,12 @@ const api: McApi = {
   platform: process.platform,
   getSettings: () => ipcRenderer.invoke(IPC.settingsGet),
   setSettings: (patch) => ipcRenderer.invoke(IPC.settingsSet, patch),
+  getTrialStatus: () => ipcRenderer.invoke(IPC.trialGet),
+  onTrialStatus: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, status: TrialStatus) => cb(status);
+    ipcRenderer.on(IPC.trialEvent, listener);
+    return () => ipcRenderer.removeListener(IPC.trialEvent, listener);
+  },
   getOnboarding: () => ipcRenderer.invoke(IPC.onboardingGet),
   saveOnboardingProgress: (patch) => ipcRenderer.invoke(IPC.onboardingSaveProgress, patch),
   rerunOnboarding: () => ipcRenderer.invoke(IPC.onboardingRerun),

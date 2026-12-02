@@ -1,5 +1,5 @@
-appId: com.jwm0203.meetingcopilot
-productName: MeetingCopilot
+appId: com.yuheai.meetingcopilot.trial
+productName: YuheAI Trial
 copyright: Copyright © 2025 JWM0203
 
 directories:
@@ -78,25 +78,21 @@ extraResources:
 
 win:
   icon: build/icon.ico
-  artifactName: ${productName}-${version}-win-${arch}.${ext}
+  executableName: YuheAI-Trial
   target:
     - target: nsis
       arch:
         - x64
-    - target: portable
-      arch:
-        - x64
 
 nsis:
+  artifactName: YuheAI-Trial-${version}-Setup.${ext}
+  include: build/installer.nsh
   oneClick: true
   perMachine: false
   allowToChangeInstallationDirectory: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: MeetingCopilot
-  # meeting notes, sessions and API keys live in %APPDATA%\MeetingCopilot --
+  shortcutName: YuheAI Trial
+  # Trial notes, sessions and API keys live in %APPDATA%\YuheAI Trial --
   # an uninstall (or an upgrade, which uninstalls first) must never wipe them
   deleteAppDataOnUninstall: false
-
-portable:
-  artifactName: ${productName}-${version}-win-${arch}-portable.${ext}

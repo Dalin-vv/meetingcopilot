@@ -6,6 +6,7 @@ import type {
   LlmAskPayload,
   PublicSettings,
   StoredSession,
+  TrialStatus,
 } from '../shared/protocol';
 import {
   appendSegment,
@@ -91,6 +92,7 @@ export function App() {
   const [sessions, setSessions] = useState<StoredSession[]>([]);
   const [currentId, setCurrentId] = useState<string>('');
   const [kbNotice, setKbNotice] = useState<string | null>(null);
+  const [trialStatus, setTrialStatus] = useState<TrialStatus | null>(null);
 
   const loopbackRef = useRef<LoopbackCapture | null>(null);
   const themInputRef = useRef<MicCapture | null>(null);
@@ -107,6 +109,7 @@ export function App() {
     segmentIds: number[];
   } | null>(null);
   const loaded = useRef(false);
+  const trialRef = useRef<TrialStatus | null>(null);
 
   // UI language: settings-driven; ref mirror so stable callbacks stay fresh
   const t = getDict(settings?.ui.lang);
@@ -117,6 +120,7 @@ export function App() {
   if (!themInputRef.current) themInputRef.current = new MicCapture();
   if (!micRef.current) micRef.current = new MicCapture();
   settingsRef.current = settings;
+  trialRef.current = trialStatus;
   sessionsRef.current = sessions;
   currentIdRef.current = currentId;
 
@@ -305,6 +309,22 @@ export function App() {
 
   // ---- boot: load settings + sessions ----
   useEffect(() => {
+    const applyTrialStatus = (status: TrialStatus) => {
+      trialRef.current = status;
+      setTrialStatus(status);
+      if (status.state === 'expired') {
+        void loopbackRef.current?.stop();
+        void themInputRef.current?.stop();
+        void micRef.current?.stop();
+        window.mc.captureStopped();
+        setCapturing(false);
+        setMicActive(false);
+        setContinuous(false);
+        setPartials({});
+      }
+    };
+    void window.mc.getTrialStatus().then(applyTrialStatus);
+    const offTrial = window.mc.onTrialStatus(applyTrialStatus);
     void window.mc.getSettings().then((s) => {
       setSettings(s);
       answerLangRef.current = s.llm.answerLang;
@@ -425,6 +445,7 @@ export function App() {
       off();
       offLlm();
       offShot();
+      offTrial();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -508,6 +529,7 @@ export function App() {
   // Windows: Electron system loopback. macOS/Linux: selected ordinary input
   // (typically a virtual audio device for meeting/system audio).
   const startCapture = useCallback(async () => {
+    if (trialRef.current?.state === 'expired') return;
     const inputMode = captureKindForPlatform(window.mc.platform) === 'input';
     const cap = inputMode ? themInputRef.current! : loopbackRef.current!;
     if (cap.running) return;
@@ -826,18 +848,22 @@ export function App() {
     () => (settings ? deriveServiceHealth({ settings, asr, capturing }) : null),
     [settings, asr, capturing],
   );
-  const answersReady = health?.answersAvailable ?? true;
+  const trialExpired = trialStatus?.state === 'expired';
+  const answersReady = !trialExpired && (health?.answersAvailable ?? true);
 
   return (
     <I18nProvider lang={settings?.ui.lang}>
     <div className="app">
       <header className="titlebar">
-        <span className="brand">MeetingCopilot</span>
+        <span className="brand">语核AI · 8小时试用</span>
+        {trialStatus?.state === 'active' && (
+          <span className="trial-remaining">{t.app.trialRemaining(trialStatus.remainingSeconds)}</span>
+        )}
         <div className="titlebar-actions">
           <button
             className={capturing ? 'btn btn-live' : 'btn btn-primary'}
             onClick={() => (capturing ? void stopCapture() : void startCapture())}
-            disabled={asr.phase !== 'ready'}
+            disabled={trialExpired || asr.phase !== 'ready'}
             title={
               captureKindForPlatform(window.mc.platform) === 'loopback'
                 ? capturing
@@ -868,6 +894,7 @@ export function App() {
           <button
             className={continuous ? 'btn btn-on' : 'btn'}
             onClick={() => setContinuous((v) => !v)}
+            disabled={trialExpired}
             title={t.titlebar.continuousTitle}
           >
             {t.titlebar.continuous}
@@ -875,6 +902,7 @@ export function App() {
           <button
             className={settings?.llm.autoTranslate ? 'btn btn-on' : 'btn'}
             onClick={() => void toggleAutoTranslate()}
+            disabled={trialExpired}
             title={t.titlebar.autoTranslateTitle}
           >
             {t.titlebar.autoTranslate(!!settings?.llm.autoTranslate)}
@@ -916,6 +944,7 @@ export function App() {
           <button
             className={micActive ? 'btn btn-live' : 'btn'}
             onClick={() => void toggleMicCapture()}
+            disabled={trialExpired}
             title={t.titlebar.micTitle}
           >
             {micActive ? t.titlebar.micOn : t.titlebar.micOff}
@@ -960,6 +989,8 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {trialExpired && <div className="trial-expired-banner">{t.app.trialExpired}</div>}
 
       {/* grandfathered users (settings.json predates the wizard) get one
           dismissible pointer at the new wizard; wizard-created profiles never
@@ -1038,7 +1069,7 @@ export function App() {
           segments={segments}
           partials={partials}
           answersReady={answersReady}
-          answersHint={t.health.answersDisabled}
+          answersHint={trialExpired ? t.app.trialExpired : t.health.answersDisabled}
           onAsk={(text) => askLlm('segment', text)}
           onTranslate={translateSegment}
           onExport={exportCurrentConversation}
@@ -1056,7 +1087,7 @@ export function App() {
           notice={kbNotice}
           visionReady={visionReady}
           answersReady={answersReady}
-          answersHint={t.health.answersDisabled}
+          answersHint={trialExpired ? t.app.trialExpired : t.health.answersDisabled}
           onSwitch={setCurrentId}
           onNew={createSession}
           onDelete={deleteSession}

@@ -202,6 +202,14 @@ body {
   color: var(--brand-text);
 }
 
+.trial-remaining {
+  margin-left: 8px;
+  color: var(--tag-wait-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .titlebar-actions {
   display: flex;
   gap: 6px;
@@ -387,6 +395,17 @@ body {
 
 .upgrade-banner span {
   margin-right: auto;
+}
+
+.trial-expired-banner {
+  padding: 9px 12px;
+  color: #fff;
+  background: var(--danger);
+  border-bottom: 1px solid var(--border-1);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  flex-shrink: 0;
 }
 
 /* transient KB parse warning (e.g. scanned PDF with no text layer) */

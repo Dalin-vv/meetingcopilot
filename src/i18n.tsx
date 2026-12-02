@@ -11,10 +11,20 @@ import type { ProviderTestCode, UiLang } from '../shared/protocol';
  *  - LLM prompts (electron/llm/prompts.ts)
  *  - deep engine diagnostics (they surface verbatim from the ASR/sidecar layer)
  */
+function formatTrialDuration(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safeSeconds / 3_600);
+  const minutes = Math.floor((safeSeconds % 3_600) / 60);
+  const seconds = safeSeconds % 60;
+  return [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':');
+}
+
 const zh = {
   locale: 'zh-CN',
   uiLang: 'zh' as UiLang,
   app: {
+    trialRemaining: (seconds: number) => `试用剩余 ${formatTrialDuration(seconds)}`,
+    trialExpired: '8小时试用已结束，请购买正式版',
     newSession: '新会话',
     sessionN: (n: number) => `会话 ${n}`,
     legacyKbName: '资料',
@@ -457,6 +467,8 @@ const en: Dict = {
   locale: 'en-US',
   uiLang: 'en',
   app: {
+    trialRemaining: (seconds: number) => `${formatTrialDuration(seconds)} left in trial`,
+    trialExpired: 'The 8-hour trial has ended. Please purchase the full version.',
     newSession: 'New session',
     sessionN: (n: number) => `Session ${n}`,
     legacyKbName: 'Notes',

@@ -4,7 +4,7 @@
  * Packaging breaks things unit tests cannot see: app.asar changes every path,
  * a preload may fail to load, a renderer bundle may be missing, native modules
  * may sit on the wrong side of the archive. This launches the real
- * release/win-unpacked/MeetingCopilot.exe against throwaway user-data
+ * release/win-unpacked/YuheAI-Trial.exe against throwaway user-data
  * directories and requires proof that the whole chain came up.
  *
  * Two scenarios, because the app now has two possible startup paths:
@@ -39,13 +39,13 @@
  * as a blocking error dialog and hangs the run.
  */
 import { execFileSync, spawn } from 'child_process';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'fs';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const exePath = join(repoRoot, 'release', 'win-unpacked', 'MeetingCopilot.exe');
+const exePath = join(repoRoot, 'release', 'win-unpacked', 'YuheAI-Trial.exe');
 const logPath = join(repoRoot, 'release', 'packaged-smoke.log');
 
 const BOOT_TIMEOUT_MS = 30_000;
@@ -100,11 +100,29 @@ function killTree(child) {
  */
 function runScenario({ name, env, readyMarkers, settleMs }) {
   const userData = mkdtempSync(join(tmpdir(), 'mc-packaged-smoke-'));
+  const installed = new Date();
+  writeFileSync(
+    join(userData, 'trial-install.ini'),
+    [
+      '[Trial]',
+      'schemaVersion=1',
+      `year=${installed.getUTCFullYear()}`,
+      `month=${installed.getUTCMonth() + 1}`,
+      `day=${installed.getUTCDate()}`,
+      `hour=${installed.getUTCHours()}`,
+      `minute=${installed.getUTCMinutes()}`,
+      `second=${installed.getUTCSeconds()}`,
+      '',
+    ].join('\r\n'),
+    'utf8',
+  );
   console.log(`\n[smoke] scenario "${name}" userData ${userData}`);
   log.write(`\n\n===== scenario: ${name} =====\n`);
 
   return new Promise((resolveRun) => {
-    const child = spawn(exePath, [], {
+    // CI/VM hosts may not have a usable Chromium GPU runtime. Rendering is not
+    // what this smoke validates, so force software mode for a stable boot.
+    const child = spawn(exePath, ['--disable-gpu'], {
       cwd: dirname(exePath),
       env: { ...process.env, MC_USERDATA: userData, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],

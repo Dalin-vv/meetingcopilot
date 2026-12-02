@@ -54,7 +54,7 @@ import {
   buildVisionMessages,
   clampMemo,
 } from './llm/prompts';
-import type { AppInfo, PublicSettings, UiLang } from '../shared/protocol';
+import type { AppInfo, PublicSettings, TrialStatus, UiLang } from '../shared/protocol';
 import {
   IPC,
   type AsrEvent,
@@ -69,6 +69,7 @@ import {
   type SettingsPatch,
 } from '../shared/protocol';
 import { mainStrings } from './uiStrings';
+import { TrialLicense } from './trialLicense';
 
 const MODEL_ID = 'onnx-community/whisper-large-v3-turbo-ONNX';
 
@@ -100,7 +101,9 @@ addEventListener('mouseup',e=>{if(!drag)return;drag=false;const r=rect(e);if(r.w
 addEventListener('keydown',e=>{if(e.key==='Escape')window.mc.regionCancel();});
 </script></body></html>`;
 
-app.setName('MeetingCopilot');
+// A separate name gives the trial its own %APPDATA% directory and single-app
+// identity; it never reads or overwrites the paid build's MeetingCopilot data.
+app.setName('YuheAI Trial');
 
 // E2E/demo hook: run against an isolated profile — must precede the
 // single-instance lock so a test instance never collides with a real one
@@ -122,6 +125,8 @@ function bootstrap(): void {
   let settings: SettingsStore;
   let knowledge: KnowledgeStore;
   let sessionStore: SessionStore;
+  let trial: TrialLicense;
+  let trialTimer: NodeJS.Timeout | null = null;
   let osLang: UiLang = 'zh';
   /** set by before-quit so window handlers stop prompting mid-shutdown */
   let quitting = false;
@@ -132,6 +137,18 @@ function bootstrap(): void {
   const asr = new AsrHost();
   const sidecar = new FunasrSidecar();
   const tray = new AppTray();
+  const llmControllers = new Map<string, AbortController>();
+  const backgroundControllers = new Set<AbortController>();
+
+  const trialEndedMessage = '8小时试用已结束，请购买正式版';
+
+  function trialActive(): boolean {
+    return !!trial && trial.isActive();
+  }
+
+  function requireTrial(): void {
+    if (!trialActive()) throw new Error(trialEndedMessage);
+  }
 
   /** main-process strings in the current UI language */
   const T = () => mainStrings(settings.data.ui.lang, osLang);
@@ -180,6 +197,7 @@ function bootstrap(): void {
   /** start the ASR worker; a local ws:// realtime backend auto-spawns the
    * python sidecar first (selecting the preset is all the user does) */
   async function startAsr(): Promise<void> {
+    if (!trialActive()) return;
     const opts = buildAsrOptions();
     const port = opts.backend === 'cloud-realtime' ? parseLocalWsPort(opts.cloud?.baseUrl) : null;
     if (port) {
@@ -187,6 +205,10 @@ function bootstrap(): void {
         // NOT app.getAppPath(): packaged that resolves inside app.asar, which
         // python cannot read and the OS cannot use as a spawn cwd
         await sidecar.ensureRunning(port, getResourceRoot(), opts.cloud?.model);
+        if (!trialActive()) {
+          await sidecar.stop();
+          return;
+        }
         console.log(`[sidecar] local ASR ready on :${port}`);
       } catch (e) {
         const message = T().sidecarFail((e as Error).message);
@@ -468,7 +490,7 @@ function bootstrap(): void {
 
   /** normal boot: warm the ASR worker, bind hotkeys, show the overlay */
   function startMainApp(): void {
-    void startAsr();
+    if (trialActive()) void startAsr();
     registerHotkeys();
     syncAutoLaunch();
     createWindow();
@@ -531,13 +553,19 @@ function bootstrap(): void {
       }
       // first-run launch closed without finishing => nothing is configured and
       // there is no other window; Phase 4 adds a tray
-      if (!settings.data.onboarding.completed) app.quit();
+      if (!settings.data.onboarding.completed && trialActive()) app.quit();
     });
   }
 
   app.whenReady().then(() => {
     // users who never chose a UI language get their OS language (zh → zh, else en)
     osLang = app.getLocale().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    const trialStateFile = process.env.MC_USERDATA
+      ? join(process.env.MC_USERDATA, 'trial-install.ini')
+      : join(app.getPath('appData'), 'YuheAI', 'TrialLicense', 'install.ini');
+    trial = app.isPackaged
+      ? new TrialLicense(trialStateFile)
+      : TrialLicense.development();
     settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'), cipher(), osLang);
     knowledge = new KnowledgeStore(join(app.getPath('userData'), 'knowledge.md'));
     sessionStore = new SessionStore(join(app.getPath('userData'), 'sessions.json'));
@@ -558,6 +586,7 @@ function bootstrap(): void {
 
     // ---- IPC ----
     ipcMain.on(IPC.capturePcm, (_e, buf: ArrayBuffer, captureTs: number, channel: 'them' | 'me') => {
+      if (!trialActive()) return;
       asr.sendPcm(buf, captureTs, channel === 'me' ? 'me' : 'them');
     });
 
@@ -585,27 +614,33 @@ function bootstrap(): void {
     }
 
     async function doPrewarm(prefix: string, reason: string): Promise<void> {
+      if (!trialActive()) return;
       const apiKey = settings.getLlmApiKey();
       if (!apiKey || settings.data.llm.answerWithVision) return; // vision path ≠ DeepSeek
+      const ac = new AbortController();
+      backgroundControllers.add(ac);
       lastPrefix = prefix;
       lastPrefixActivity = Date.now();
       try {
         const r = await chatOnce(
           { baseUrl: settings.data.llm.baseUrl, model: settings.data.llm.model, apiKey },
           buildPrewarmMessages(prefix),
-          { maxTokens: 1 },
+          { maxTokens: 1, signal: ac.signal },
         );
         console.log(
           `[prewarm] ${reason}: cache_hit=${r.usage?.prompt_cache_hit_tokens ?? '?'} cache_miss=${r.usage?.prompt_cache_miss_tokens ?? '?'} prompt=${r.usage?.prompt_tokens ?? '?'}`,
         );
       } catch (e) {
-        console.warn('[prewarm] failed:', (e as Error).message);
+        if (!ac.signal.aborted) console.warn('[prewarm] failed:', (e as Error).message);
+      } finally {
+        backgroundControllers.delete(ac);
       }
     }
 
     ipcMain.on(
       IPC.llmPrewarm,
       (_e, payload: { resume?: string; jd?: string; immediate?: boolean } = {}) => {
+        if (!trialActive()) return;
         const prefix = stablePrefixFor(payload.resume, payload.jd);
         const dirty = prefix !== lastPrefix;
         const cold = Date.now() - lastPrefixActivity >= PREWARM_IDLE_MS;
@@ -623,6 +658,10 @@ function bootstrap(): void {
     let lastCaptureStoppedAt: string | undefined;
 
     ipcMain.on(IPC.captureStarted, () => {
+      if (!trialActive()) {
+        win?.webContents.send(IPC.trialEvent, trial.getStatus());
+        return;
+      }
       console.log('[main] capture started');
       lastCaptureStartedAt = new Date().toISOString();
       capturing = true;
@@ -648,6 +687,7 @@ function bootstrap(): void {
       asr.flush();
     });
     ipcMain.handle(IPC.settingsGet, () => publicSettings());
+    ipcMain.handle(IPC.trialGet, (): TrialStatus => trial.getStatus());
     // pull-based replay: renderer asks after subscribing, so instant-ready
     // cloud engines can't race the subscription (stuck "模型加载中" bug)
     ipcMain.handle(IPC.asrReplay, () => ({ ready: asr.lastReady, status: asr.lastStatus }));
@@ -679,7 +719,8 @@ function bootstrap(): void {
         // local python sidecar the user never agreed to), and in a re-run it
         // would bounce the live engine once per card. The wizard writes its
         // plan as one final patch; the restart happens exactly once after it.
-        if (setupWin || !settings.data.onboarding.completed) pendingAsrRestart = true;
+        if (!trialActive()) void asr.stop();
+        else if (setupWin || !settings.data.onboarding.completed) pendingAsrRestart = true;
         else void asr.stop().then(() => startAsr());
       } else if (patch.asr?.language) {
         asr.setLanguage(patch.asr.language);
@@ -770,15 +811,26 @@ function bootstrap(): void {
     ipcMain.handle(
       IPC.providerTest,
       async (_e, incoming: ProviderTestRequest): Promise<ProviderTestResult> => {
+        requireTrial();
+        const ac = new AbortController();
+        backgroundControllers.add(ac);
         const req = incoming ?? ({} as ProviderTestRequest);
         const apiKey = resolveTestApiKey(req, (slot) => settings.getApiKeyForSlot(slot));
         // the plaintext candidate stops here: everything downstream sees a
         // request without it, and the key only as a separate argument
         const request = withoutCandidateKey(req);
-        const result = await runProviderTest(
-          { ...request, language: request.language ?? settings.data.asr.language },
-          apiKey,
-        );
+        let result: ProviderTestResult;
+        try {
+          result = await runProviderTest(
+            { ...request, language: request.language ?? settings.data.asr.language },
+            apiKey,
+            undefined,
+            ac.signal,
+          );
+        } finally {
+          backgroundControllers.delete(ac);
+        }
+        if (!trialActive()) throw new Error(trialEndedMessage);
         // one dedicated write; applyPatch() would restart the ASR engine
         if (request.slot) {
           settings.recordVerification(request.slot, {
@@ -896,6 +948,9 @@ function bootstrap(): void {
               noLink: true,
             });
             if (choice.response === 1) {
+              requireTrial();
+              const ac = new AbortController();
+              backgroundControllers.add(ac);
               try {
                 const images = await extractPdfPagesForOcr(filePath);
                 const pages: string[] = [];
@@ -909,11 +964,13 @@ function bootstrap(): void {
                         proxyUrl: vision.proxyUrl,
                       },
                       buildPdfOcrMessages(images[i], i + 1, images.length),
+                      ac.signal,
                     ),
                   );
                 }
                 text = normalizeDocText(pages.join('\n\n'));
               } catch (e) {
+                if (ac.signal.aborted) throw new Error(trialEndedMessage);
                 const message = (e as Error).message;
                 console.error('[knowledge] PDF OCR failed:', message);
                 await dialog.showMessageBox({
@@ -921,6 +978,8 @@ function bootstrap(): void {
                   title: T().pdfOcrTitle,
                   message: T().pdfOcrFailed(message),
                 });
+              } finally {
+                backgroundControllers.delete(ac);
               }
             }
           }
@@ -1024,9 +1083,12 @@ function bootstrap(): void {
     ipcMain.on(IPC.appQuit, () => app.quit());
 
     // ---- LLM (R4): streaming answers; key stays in the main process ----
-    const llmControllers = new Map<string, AbortController>();
     ipcMain.on(IPC.llmAsk, (_e, payload: LlmAskPayload) => {
       const sendEv = (ev: LlmEvent) => win?.webContents.send(IPC.llmEvent, ev);
+      if (!trialActive()) {
+        sendEv({ requestId: payload.requestId, kind: 'error', message: trialEndedMessage });
+        return;
+      }
       const apiKey = settings.getLlmApiKey();
       if (!apiKey) {
         sendEv({ requestId: payload.requestId, kind: 'error', message: T().noApiKey });
@@ -1117,18 +1179,24 @@ function bootstrap(): void {
     ipcMain.handle(
       IPC.memoUpdate,
       async (_e, p: { memo: string; question: string; answer: string }): Promise<string> => {
+        requireTrial();
         const apiKey = settings.getLlmApiKey();
         if (!apiKey) return '';
+        const ac = new AbortController();
+        backgroundControllers.add(ac);
         try {
           const r = await chatOnce(
             { baseUrl: settings.data.llm.baseUrl, model: settings.data.llm.model, apiKey },
             buildMemoUpdateMessages(p.memo ?? '', p.question ?? '', p.answer ?? ''),
-            { maxTokens: 700, temperature: 0.2 },
+            { maxTokens: 700, temperature: 0.2, signal: ac.signal },
           );
           return clampMemo(r.text);
         } catch (e) {
+          if (ac.signal.aborted) throw new Error(trialEndedMessage);
           console.warn('[memo] update failed:', (e as Error).message);
           return '';
+        } finally {
+          backgroundControllers.delete(ac);
         }
       },
     );
@@ -1136,14 +1204,25 @@ function bootstrap(): void {
     // Cheap one-shot translation to Chinese (inline transcript 对照; off-session,
     // no history pollution). Uses the fast text model (deepseek-chat).
     ipcMain.handle(IPC.translateText, async (_e, text: string) => {
+      requireTrial();
       const apiKey = settings.getLlmApiKey();
       if (!apiKey) throw new Error(T().noApiKeyShort);
-      const r = await chatStream(
-        { baseUrl: settings.data.llm.baseUrl, model: settings.data.llm.model, apiKey },
-        buildTranslateMessages(text),
-        { onDelta: () => {} },
-      );
-      return r.text;
+      const ac = new AbortController();
+      backgroundControllers.add(ac);
+      try {
+        const r = await chatStream(
+          { baseUrl: settings.data.llm.baseUrl, model: settings.data.llm.model, apiKey },
+          buildTranslateMessages(text),
+          { onDelta: () => {} },
+          ac.signal,
+        );
+        return r.text;
+      } catch (e) {
+        if (ac.signal.aborted) throw new Error(trialEndedMessage);
+        throw e;
+      } finally {
+        backgroundControllers.delete(ac);
+      }
     });
 
     // ---- R5: screenshot -> vision model. Our own window is excluded from
@@ -1152,6 +1231,10 @@ function bootstrap(): void {
       IPC.shotAsk,
       (_e, payload: { requestId: string; question: string; background?: string; imageDataUrl?: string }) => {
       const sendEv = (ev: LlmEvent) => win?.webContents.send(IPC.llmEvent, ev);
+      if (!trialActive()) {
+        sendEv({ requestId: payload.requestId, kind: 'error', message: trialEndedMessage });
+        return;
+      }
       const vision = settings.data.vision;
       const apiKey = settings.getVisionApiKey();
       if (!vision.baseUrl || !vision.model || !apiKey) {
@@ -1218,9 +1301,53 @@ function bootstrap(): void {
       win?.webContents.send(IPC.asrEvent, ev);
     });
 
+    let previousTrialStatus: TrialStatus | null = null;
+    let trialWasExpired = false;
+    const enforceTrial = (): TrialStatus => {
+      const status = trial.getStatus();
+      const changed =
+        !previousTrialStatus ||
+        status.state !== previousTrialStatus.state ||
+        status.remainingSeconds !== previousTrialStatus.remainingSeconds ||
+        status.reason !== previousTrialStatus.reason;
+      if (changed) win?.webContents.send(IPC.trialEvent, status);
+      previousTrialStatus = status;
+
+      if (status.state === 'expired' && !trialWasExpired) {
+        console.log(`[trial] expired (${status.reason ?? 'elapsed'})`);
+        capturing = false;
+        refreshTray();
+        if (keepWarmTimer) {
+          clearInterval(keepWarmTimer);
+          keepWarmTimer = null;
+        }
+        for (const ac of llmControllers.values()) ac.abort();
+        llmControllers.clear();
+        for (const ac of backgroundControllers) ac.abort();
+        backgroundControllers.clear();
+        void asr.stop();
+        void sidecar.stop();
+
+        // An untouched install may expire while the first-run wizard is open.
+        // Move it to the ordinary main window so the required expiry message is
+        // visible, without starting ASR or any provider request.
+        if (setupWin) {
+          if (!win) startMainApp();
+          setupWin.destroy();
+        }
+      }
+      trialWasExpired = status.state === 'expired';
+      return status;
+    };
+
+    const initialTrialStatus = enforceTrial();
+    trialTimer = setInterval(enforceTrial, 1_000);
+
     // First run (or MC_FORCE_ONBOARDING=1 for testing): the wizard owns the
     // whole startup — no overlay window, no ASR worker, no sidecar spawn.
-    if (process.env.MC_FORCE_ONBOARDING === '1' || !settings.data.onboarding.completed) {
+    if (initialTrialStatus.state === 'expired') {
+      startMainApp();
+    } else if (process.env.MC_FORCE_ONBOARDING === '1' || !settings.data.onboarding.completed) {
       openSetupWindow();
     } else {
       startMainApp();
@@ -1236,6 +1363,11 @@ function bootstrap(): void {
 
   app.on('before-quit', () => {
     quitting = true;
+    if (trialTimer) {
+      clearInterval(trialTimer);
+      trialTimer = null;
+    }
+    trial?.checkpoint();
     globalShortcut.unregisterAll();
     tray.destroy();
     void asr.stop();
