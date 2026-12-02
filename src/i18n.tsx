@@ -29,7 +29,7 @@ const zh = {
     upgradeCheck: '立即检查配置',
     upgradeSkip: '暂时跳过',
     kbNoText: (name: string) =>
-      `「${name}」没有可提取的文本（扫描版 PDF？请换文字版或 .md/.txt）`,
+      `「${name}」没有可提取的文字层（可能是扫描图片或文字已转轮廓；可在设置中配置视觉模型后重新导入，或使用可复制文字的 PDF、DOCX、.md/.txt）`,
   },
   titlebar: {
     start: '▶ 开始',
@@ -54,6 +54,9 @@ const zh = {
     micTitle: '麦克风：独立转录你自己的声音（与系统声音互不影响；建议戴耳机避免扬声器回声）',
     micDeviceTitle: '麦克风设备',
     micDefault: '默认麦',
+    opacity: (percent: number) => `透明度 ${percent}%`,
+    opacityTitle: '调节整个主窗口透明度',
+    opacityRangeLabel: '窗口透明度',
     stealth: (on: boolean) => `隐身${on ? '开' : '关'}`,
     stealthTitle: '隐身：窗口对录屏/共享/截图不可见',
     stealthMacTitle: '采集保护：macOS 新版 ScreenCaptureKit 仍可能捕获窗口，不能保证完全隐身',
@@ -117,7 +120,7 @@ const zh = {
     jdRemoveTitle: '移除岗位JD',
     clear: '清空',
     clearTitle: '清空本会话对话',
-    empty: '点转录里对方那句的「⚡答」让 AI 帮你回答；或在下方随便问。答案会在这里逐条累积。',
+    empty: '点任意最终字幕的「⚡答」让 AI 帮你回答；或在下方随便问。答案会在这里逐条累积。',
     emptyKbHint: '\n\n提示：点上方「📄简历」「📋JD」导入资料（支持 docx/pdf），回答会更贴合你。',
     stop: '停',
     copy: '复制',
@@ -468,7 +471,7 @@ const en: Dict = {
     upgradeCheck: 'Check my setup',
     upgradeSkip: 'Not now',
     kbNoText: (name: string) =>
-      `"${name}" has no extractable text (scanned PDF? Use a text-based file or .md/.txt)`,
+      `"${name}" has no extractable text layer (it may contain scanned images or outlined text; configure a vision model and import again, or use a selectable-text PDF, DOCX, or .md/.txt)`,
   },
   titlebar: {
     start: '▶ Start',
@@ -495,6 +498,9 @@ const en: Dict = {
       'Microphone: transcribe your own voice independently of system audio (headphones recommended to avoid speaker echo)',
     micDeviceTitle: 'Microphone device',
     micDefault: 'Default mic',
+    opacity: (percent: number) => `Opacity ${percent}%`,
+    opacityTitle: 'Adjust the entire main-window opacity',
+    opacityRangeLabel: 'Window opacity',
     stealth: (on: boolean) => `Stealth:${on ? 'On' : 'Off'}`,
     stealthTitle: 'Stealth: window is invisible to recording/sharing/screenshots',
     stealthMacTitle:

@@ -9,6 +9,7 @@ import type {
 } from '../shared/protocol';
 import {
   appendSegment,
+  collectContinuousUtterance,
   formatConversationMarkdown,
   nextSegmentId,
   percentile,
@@ -16,8 +17,8 @@ import {
   shouldAutoTranslateTranscript,
   type TranscriptSegment,
 } from '../shared/transcript';
-import { isLikelyQuestion } from '../shared/textHeuristics';
-import { captureKindForPlatform } from '../shared/platform';
+import { decideContinuousAnswer } from '../shared/textHeuristics';
+import { captureKindForPlatform, clampWindowOpacity } from '../shared/platform';
 import { deriveServiceHealth } from '../shared/healthState';
 import { LoopbackCapture } from './audio/loopbackCapture';
 import { MicCapture, listMics } from './audio/micCapture';
@@ -81,6 +82,7 @@ export function App() {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showHud, setShowHud] = useState(true);
+  const [showOpacity, setShowOpacity] = useState(false);
   const [hud, setHud] = useState<HudStats>({ count: 0 });
   const [continuous, setContinuous] = useState(false);
   const [mics, setMics] = useState<{ deviceId: string; label: string }[]>([]);
@@ -99,6 +101,11 @@ export function App() {
   const currentIdRef = useRef<string>('');
   const answerLangRef = useRef<AnswerLang>('chinese');
   const translationPending = useRef(new Set<string>());
+  const continuousRoundRef = useRef<{
+    sessionId: string;
+    requestId: string;
+    segmentIds: number[];
+  } | null>(null);
   const loaded = useRef(false);
 
   // UI language: settings-driven; ref mirror so stable callbacks stay fresh
@@ -133,10 +140,12 @@ export function App() {
     [patchSession],
   );
 
-  const buildHistory = useCallback((): { role: 'user' | 'assistant'; content: string }[] => {
+  const buildHistory = useCallback((excludeTurnId?: string): { role: 'user' | 'assistant'; content: string }[] => {
     const s = sessionsRef.current.find((x) => x.id === currentIdRef.current);
     if (!s) return [];
-    const done = s.turns.filter((t) => t.status === 'done' && t.kind !== 'translate').slice(-HISTORY_TURNS);
+    const done = s.turns
+      .filter((t) => t.id !== excludeTurnId && t.status === 'done' && t.kind !== 'translate')
+      .slice(-HISTORY_TURNS);
     return done.flatMap((t) => [
       { role: 'user' as const, content: t.label },
       { role: 'assistant' as const, content: t.text },
@@ -213,7 +222,11 @@ export function App() {
   );
 
   const askLlm = useCallback(
-    (mode: 'segment' | 'continuous' | 'free' | 'translate', text?: string) => {
+    (
+      mode: 'segment' | 'continuous' | 'free' | 'translate',
+      text?: string,
+      options: { replaceTurnId?: string } = {},
+    ): string | undefined => {
       const sid = currentIdRef.current;
       if (!sid) return;
       const requestId = uid('req');
@@ -222,7 +235,7 @@ export function App() {
       // line — so the turn label (and thus session history) carries the real
       // question instead of a constant '对方最新发言' (v1 history-label bug)
       let question = text;
-      if (mode === 'continuous') {
+      if (mode === 'continuous' && !question?.trim()) {
         for (let i = segs.length - 1; i >= 0; i--) {
           if ((segs[i].speaker ?? 'them') === 'them') {
             question = segs[i].text;
@@ -231,7 +244,21 @@ export function App() {
         }
       }
       const label = question ?? (mode === 'continuous' ? tRef.current.app.latestRemark : '');
-      appendTurn(sid, { id: requestId, kind: mode, label, text: '', status: 'streaming' });
+      const nextTurn: AnswerTurn = { id: requestId, kind: mode, label, text: '', status: 'streaming' };
+      if (options.replaceTurnId) {
+        patchSession(sid, (s) => {
+          const index = s.turns.findIndex((turn) => turn.id === options.replaceTurnId);
+          if (index < 0) {
+            const turns = [...s.turns, nextTurn];
+            return { ...s, turns: turns.length > MAX_TURNS ? turns.slice(-MAX_TURNS) : turns };
+          }
+          const turns = [...s.turns];
+          turns[index] = nextTurn;
+          return { ...s, turns };
+        });
+      } else {
+        appendTurn(sid, nextTurn);
+      }
       if (mode === 'segment' || mode === 'free') maybeTitle(sid, text);
       const material = mode === 'translate' ? {} : currentMaterial();
       const payload: LlmAskPayload = {
@@ -241,12 +268,13 @@ export function App() {
         freeQuestion: mode === 'free' ? text : undefined,
         recentTranscript: segs.slice(-30).map((s) => s.text),
         answerLang: answerLangRef.current,
-        history: mode === 'translate' ? undefined : buildHistory(),
+        history: mode === 'translate' ? undefined : buildHistory(options.replaceTurnId),
         ...material,
       };
       window.mc.llmAsk(payload);
+      return requestId;
     },
-    [appendTurn, buildHistory, currentMaterial, maybeTitle],
+    [appendTurn, buildHistory, currentMaterial, maybeTitle, patchSession],
   );
 
   const askShot = useCallback(
@@ -439,17 +467,43 @@ export function App() {
     prewarm(false);
   }, [currentId, prewarm]);
 
-  // continuous mode: only the OTHER party's questions trigger it (never my own
-  // mic), question-gated + append, per current session.
+  // Continuous mode: collect a short same-speaker semantic window rather than
+  // treating every ASR final as a new question. A clear ask responds quickly;
+  // an incomplete ending waits longer so the next final can cancel the timer.
+  // If that continuation belongs to the same window, cancel and replace the
+  // existing turn in place — the UI keeps one answer for one interviewer turn.
   const lastSeg = segments.length ? segments[segments.length - 1] : null;
+  const continuousUtterance = useMemo(() => collectContinuousUtterance(segments), [segments]);
+  const continuousUtteranceKey = continuousUtterance
+    ? `${continuousUtterance.segmentIds.join(',')}:${continuousUtterance.endTs}`
+    : '';
   useEffect(() => {
-    if (!continuous || !lastSeg) return;
-    if ((lastSeg.speaker ?? 'them') !== 'them') return; // ignore my own voice
-    if (!isLikelyQuestion(lastSeg.text)) return;
-    const timer = setTimeout(() => askLlm('continuous'), 1100);
+    if (!continuous || !lastSeg || !continuousUtterance) {
+      if (lastSeg && (lastSeg.speaker ?? 'them') !== 'them') continuousRoundRef.current = null;
+      return;
+    }
+    const decision = decideContinuousAnswer(continuousUtterance.parts);
+    if (decision.action === 'ignore') return;
+
+    const timer = setTimeout(() => {
+      const previous = continuousRoundRef.current;
+      const sameRound =
+        previous?.sessionId === currentIdRef.current &&
+        previous.segmentIds.some((id) => continuousUtterance.segmentIds.includes(id));
+      const replaceTurnId = sameRound ? previous.requestId : undefined;
+      if (replaceTurnId) window.mc.llmCancel(replaceTurnId);
+      const requestId = askLlm('continuous', continuousUtterance.text, { replaceTurnId });
+      if (requestId) {
+        continuousRoundRef.current = {
+          sessionId: currentIdRef.current,
+          requestId,
+          segmentIds: continuousUtterance.segmentIds,
+        };
+      }
+    }, decision.delayMs);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [continuous, lastSeg?.id, lastSeg?.endTs]);
+  }, [continuous, currentId, continuousUtteranceKey]);
 
   // Windows: Electron system loopback. macOS/Linux: selected ordinary input
   // (typically a virtual audio device for meeting/system audio).
@@ -564,6 +618,22 @@ export function App() {
     setSettings(updated);
   }, [settings]);
 
+  const changeWindowOpacity = useCallback((percent: number) => {
+    const opacity = clampWindowOpacity(percent / 100);
+    setSettings((current) => {
+      if (!current) return current;
+      const optimistic = { ...current, ui: { ...current.ui, opacity } };
+      settingsRef.current = optimistic;
+      return optimistic;
+    });
+    void window.mc.setSettings({ ui: { opacity } }).then((updated) => {
+      settingsRef.current = updated;
+      // Do not let an older IPC response move a slider that the user has
+      // already dragged again; the latest response will commit that value.
+      setSettings((current) => (current?.ui.opacity === opacity ? updated : current));
+    });
+  }, []);
+
   const selectMic = useCallback(
     async (deviceId: string) => {
       const updated = await window.mc.setSettings({ audio: { micDeviceId: deviceId || undefined } });
@@ -602,6 +672,7 @@ export function App() {
   }, []);
 
   const clearTranscript = useCallback(() => {
+    continuousRoundRef.current = null;
     patchSession(currentIdRef.current, (s) => ({ ...s, segments: [] }));
   }, [patchSession]);
 
@@ -818,6 +889,30 @@ export function App() {
           <button className="btn" onClick={() => void toggleAnswerLang()} title={t.titlebar.answerLangTitle}>
             {t.titlebar.answerLang(settings?.llm.answerLang === 'english')}
           </button>
+          <div className="opacity-control">
+            <button
+              className={showOpacity ? 'btn btn-on' : 'btn'}
+              onClick={() => setShowOpacity((visible) => !visible)}
+              title={t.titlebar.opacityTitle}
+            >
+              {t.titlebar.opacity(Math.round((settings?.ui.opacity ?? 0.94) * 100))}
+            </button>
+            {showOpacity && (
+              <div className="opacity-popover">
+                <label htmlFor="window-opacity">{t.titlebar.opacityRangeLabel}</label>
+                <input
+                  id="window-opacity"
+                  type="range"
+                  min="50"
+                  max="100"
+                  step="1"
+                  value={Math.round((settings?.ui.opacity ?? 0.94) * 100)}
+                  onChange={(e) => changeWindowOpacity(Number(e.target.value))}
+                />
+                <span>{Math.round((settings?.ui.opacity ?? 0.94) * 100)}%</span>
+              </div>
+            )}
+          </div>
           <button
             className={micActive ? 'btn btn-live' : 'btn'}
             onClick={() => void toggleMicCapture()}

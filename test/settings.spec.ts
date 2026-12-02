@@ -57,11 +57,13 @@ describe('SettingsStore', () => {
 
   it('round-trips a patch to disk', () => {
     const s1 = new SettingsStore(file, fakeCipher);
-    s1.applyPatch({ asr: { language: 'chinese' }, ui: { hotkeyToggle: 'Alt+X' } });
+    s1.applyPatch({ asr: { language: 'chinese' }, ui: { hotkeyToggle: 'Alt+X', opacity: 0.72 } });
 
     const s2 = new SettingsStore(file, fakeCipher);
     expect(s2.data.asr.language).toBe('chinese');
     expect(s2.data.ui.hotkeyToggle).toBe('Alt+X');
+    expect(s2.data.ui.opacity).toBe(0.72);
+    expect(s2.getPublic().ui.opacity).toBe(0.72);
     // untouched sections keep defaults
     expect(s2.data.llm.baseUrl).toBe('https://api.deepseek.com/v1');
   });

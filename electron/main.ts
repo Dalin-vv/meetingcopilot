@@ -17,7 +17,7 @@ import {
 } from 'electron';
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { release } from 'os';
-import { join } from 'path';
+import { extname, join } from 'path';
 import {
   captureKindForPlatform,
   whisperExecutionProvidersForPlatform,
@@ -37,15 +37,17 @@ import { SettingsStore, plainCipher, type SecretCipher } from './settings';
 import { SETUP_READY_MARKER, createSetupWindow } from './setupWindow';
 import { AppTray, trayIconPath } from './tray';
 import { isRendererCommand, type TrayCommand, type TrayMenuState } from '../shared/trayMenu';
+import { clampWindowOpacity } from '../shared/platform';
 import { KnowledgeStore } from './knowledge';
 import { SessionStore } from './sessions';
-import { DOC_EXTENSIONS, extractDocText } from './docparse';
+import { DOC_EXTENSIONS, extractDocText, extractPdfPagesForOcr, normalizeDocText } from './docparse';
 import { basename } from 'path';
 import { chatOnce, chatStream, type ChatResult } from './llm/adapter';
 import { visionChat } from './llm/vision';
 import {
   buildAnswerMessages,
   buildMemoUpdateMessages,
+  buildPdfOcrMessages,
   buildPrewarmMessages,
   buildStablePrefix,
   buildTranslateMessages,
@@ -335,6 +337,17 @@ function bootstrap(): void {
     }
   }
 
+  function applyWindowOpacity(value: number): void {
+    if (!win) return;
+    try {
+      win.setOpacity(clampWindowOpacity(value));
+    } catch (e) {
+      // Electron documents opacity as unsupported on some Linux window
+      // managers. Never let a cosmetic control prevent the app from opening.
+      console.warn('[main] window opacity is not supported:', (e as Error).message);
+    }
+  }
+
   function createWindow(): void {
     win = new BrowserWindow({
       width: 940,
@@ -356,6 +369,7 @@ function bootstrap(): void {
       },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
+    applyWindowOpacity(settings.data.ui.opacity);
     win.setContentProtection(settings.data.ui.stealth);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -645,6 +659,9 @@ function bootstrap(): void {
       if (patch.ui?.stealth !== undefined) {
         win?.setContentProtection(patch.ui.stealth);
       }
+      if (patch.ui?.opacity !== undefined) {
+        applyWindowOpacity(patch.ui.opacity);
+      }
       // the tray menu is a snapshot: rebuild it in the newly chosen language
       if (patch.ui?.lang !== undefined) refreshTray();
       if (patch.ui?.autoLaunch !== undefined) applyAutoLaunch(patch.ui.autoLaunch);
@@ -860,10 +877,55 @@ function bootstrap(): void {
       });
       if (r.canceled || !r.filePaths[0]) return null;
       try {
-        // deterministic parse (mammoth / pdf-parse) — no LLM in the loop;
-        // '' for scanned PDFs, the renderer warns the user
-        const text = await extractDocText(r.filePaths[0]);
-        return { name: basename(r.filePaths[0]), text, chars: text.length };
+        const filePath = r.filePaths[0];
+        const name = basename(filePath);
+        // Normal documents stay entirely local. Only a genuinely textless PDF
+        // can enter the explicit, user-confirmed vision OCR fallback below.
+        let text = await extractDocText(filePath);
+        if (!text && extname(filePath).toLowerCase() === '.pdf') {
+          const vision = settings.data.vision;
+          const apiKey = settings.getVisionApiKey();
+          if (vision.baseUrl && vision.model && apiKey) {
+            const choice = await dialog.showMessageBox({
+              type: 'question',
+              title: T().pdfOcrTitle,
+              message: T().pdfOcrMessage(name),
+              buttons: [T().pdfOcrCancel, T().pdfOcrConfirm],
+              defaultId: 0,
+              cancelId: 0,
+              noLink: true,
+            });
+            if (choice.response === 1) {
+              try {
+                const images = await extractPdfPagesForOcr(filePath);
+                const pages: string[] = [];
+                for (let i = 0; i < images.length; i++) {
+                  pages.push(
+                    await visionChat(
+                      {
+                        baseUrl: vision.baseUrl,
+                        model: vision.model,
+                        apiKey,
+                        proxyUrl: vision.proxyUrl,
+                      },
+                      buildPdfOcrMessages(images[i], i + 1, images.length),
+                    ),
+                  );
+                }
+                text = normalizeDocText(pages.join('\n\n'));
+              } catch (e) {
+                const message = (e as Error).message;
+                console.error('[knowledge] PDF OCR failed:', message);
+                await dialog.showMessageBox({
+                  type: 'error',
+                  title: T().pdfOcrTitle,
+                  message: T().pdfOcrFailed(message),
+                });
+              }
+            }
+          }
+        }
+        return { name, text, chars: text.length };
       } catch (e) {
         console.error('[knowledge] pick failed:', (e as Error).message);
         return null;

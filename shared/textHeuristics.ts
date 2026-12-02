@@ -5,19 +5,67 @@
  */
 
 const QUESTION_WORDS =
-  /(什么|怎么|为什么|为何|如何|是否|能不能|可不可以|可以吗|要不要|有没有|请问|说说|谈谈|介绍|讲讲|请你|你觉得|你认为|如何看|多少|哪些|哪个|吗|呢|\?|？|\bwhat\b|\bhow\b|\bwhy\b|\bwhen\b|\bwhere\b|\bwhich\b|\bcould you\b|\bcan you\b|\bwould you\b|\btell me\b|\bexplain\b|\bdescribe\b)/i;
+  /(什么|怎么|为什么|为何|如何|是否|能不能|可不可以|可以吗|要不要|有没有|请问|你觉得|你认为|如何看|多少|哪些|哪个|吗|呢|\?|？|\bwhat\b|\bhow\b|\bwhy\b|\bwhen\b|\bwhere\b|\bwhich\b|\bcould you\b|\bcan you\b|\bwould you\b)/i;
+
+/** statement-style asks and interview instructions that do not need a question mark */
+const ANSWER_REQUEST =
+  /(请|麻烦|希望|需要|接下来|下面).{0,12}(介绍|说明|说说|谈谈|讲讲|分享|描述|解释|分析|比较|评价|举例|展开|回答|设计|实现)|我(想|比较想|希望|很好奇|比较关心).{0,10}(了解|知道|听听|问问|看看)|(?:^|[，,。.!]\s*)(?:那|那么)?(?:说一下|说说|介绍一下|谈一谈|谈谈|讲一讲|讲讲|展开说|具体说|分享一下|举个例子)|walk me through|tell me|share (with me|an example)|give me an example|please (explain|describe|introduce|discuss|compare)|(?:^|[.!?]\s*)(explain|describe)\b|i('d| would)? like to (know|hear|understand)|i('m| am) (curious|interested) (about|to hear)/i;
+
+/** interview confirmations often arrive as declarative sentences through ASR */
+const IMPLICIT_SECOND_PERSON_ASK =
+  /(^|[，,。.!])\s*(你|您).{0,32}(做过|负责过?|参与过?|熟悉|了解|擅长|用过|有.{0,8}经验|主要做|怎么看|如何处理)|\byou('ve| have| are| were)?\b.{0,35}\b(experience|worked|responsible|familiar|handled|used)\b/i;
+
+const ACK_OR_GREETING_ONLY =
+  /^(嗯+|啊+|哦+|好的?|好吧|行|可以|明白了?|了解了?|收到|没问题|谢谢(你|您)?|辛苦了?|你好|您好|哈[喽啰罗]|嗨|再见|拜拜|ok(ay)?|right|got it|understood|thanks?( you)?|hello|hi|bye)[。.!！,，~～ ]*$/i;
+
+const SMALLTALK_ONLY =
+  /^(你好|您好|哈[喽啰罗]|嗨|早上好|下午好|晚上好)?[，,。.!！ ]*(能|可以)?听(得)?到(我)?(说话|声音)?吗?[，,。.!！ ]*$|^(hello|hi|good (morning|afternoon|evening))?[,.! ]*(can you hear me|is my audio (okay|clear))[?.! ]*$|^谢谢(你|您)?的?(时间)?[。.!！ ]*$/i;
+
+/** a likely ask whose last fragment still ends in a connector deserves more silence */
+const INCOMPLETE_ENDING =
+  /(?:[，,、:：]|关于|对于|针对|如果|比如|例如|因为|然后|以及|或者|但是|所以|就是|这个|那个|你在|您在|你的|您的|主要负责|参与|使用|遇到|处理|解决|实现|设计|选择|考虑|有没有|能不能|可不可以|and|or|but|because|about|regarding|when|if|with|in|on|at|to|for|do|did|can|could|would|have)$/i;
+
+export type ContinuousAnswerAction = 'answer' | 'defer' | 'ignore';
+
+export interface ContinuousAnswerDecision {
+  action: ContinuousAnswerAction;
+  /** quiet time before answering; a newer final subtitle cancels this timer */
+  delayMs: number;
+}
+
+/**
+ * Decide whether a recent same-speaker utterance needs a response. `parts`
+ * contains the current continuous speech window, oldest first. This remains a
+ * local deterministic gate: no extra model request and no added network delay.
+ */
+export function decideContinuousAnswer(parts: readonly string[]): ContinuousAnswerDecision {
+  const cleaned = parts.map((part) => part.trim()).filter(Boolean);
+  if (!cleaned.length) return { action: 'ignore', delayMs: 0 };
+  const last = cleaned[cleaned.length - 1];
+  const combined = cleaned.join('，').trim();
+  if (combined.length < 4 || ACK_OR_GREETING_ONLY.test(last)) return { action: 'ignore', delayMs: 0 };
+
+  // Greetings / audio checks should not create a full interview answer.
+  if (combined.length <= 40 && SMALLTALK_ONLY.test(combined)) {
+    return { action: 'ignore', delayMs: 0 };
+  }
+
+  const explicit = QUESTION_WORDS.test(combined) || ANSWER_REQUEST.test(combined);
+  const contextual = IMPLICIT_SECOND_PERSON_ASK.test(combined);
+  if (!explicit && !contextual) return { action: 'ignore', delayMs: 0 };
+
+  // Still answer eventually if ASR never sends a continuation, but wait longer
+  // so a normal mid-sentence pause can extend the same request first.
+  if (INCOMPLETE_ENDING.test(last)) return { action: 'defer', delayMs: 1900 };
+  return { action: 'answer', delayMs: explicit ? 750 : 1100 };
+}
 
 /**
  * Does the other party's line look like a question worth auto-answering
  * (continuous-mode gate, to avoid answering every fragment)?
  */
 export function isLikelyQuestion(text: string): boolean {
-  const t = text.trim();
-  if (t.length < 4) return false;
-  if (/[?？]$/.test(t)) return true;
-  if (QUESTION_WORDS.test(t)) return true;
-  // long utterances often carry an implicit ask even without a marker
-  return t.length >= 40;
+  return decideContinuousAnswer([text]).action !== 'ignore';
 }
 
 // ---------- question-type hint (prompt v2) ----------

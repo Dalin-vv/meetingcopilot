@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendSegment,
+  collectContinuousUtterance,
   formatConversationMarkdown,
   isEnglishTranscript,
   joinTexts,
@@ -180,6 +181,38 @@ describe('appendSegment', () => {
     expect(list).toHaveLength(1);
     expect(out).toHaveLength(1); // merged
     expect(list[0].text).toBe('a');
+  });
+});
+
+describe('collectContinuousUtterance', () => {
+  it('combines nearby other-party bubbles into one semantic turn', () => {
+    const list = [
+      seg(1, '能介绍一下你最近的', 0, 1000),
+      seg(2, '项目吗', 5000, 6000),
+    ];
+    expect(collectContinuousUtterance(list)).toEqual({
+      text: '能介绍一下你最近的项目吗',
+      parts: ['能介绍一下你最近的', '项目吗'],
+      segmentIds: [1, 2],
+      startTs: 0,
+      endTs: 6000,
+    });
+  });
+
+  it('starts a new turn after a long pause', () => {
+    const list = [seg(1, '第一个问题', 0, 1000), seg(2, '第二个问题', 9000, 10_000)];
+    expect(collectContinuousUtterance(list)?.parts).toEqual(['第二个问题']);
+  });
+
+  it('stops at the candidate voice and ignores it as the latest speaker', () => {
+    const list: TranscriptSegment[] = [
+      { ...seg(1, '面试官问题', 0, 1000), speaker: 'them' },
+      { ...seg(2, '候选人回答', 2000, 3000), speaker: 'me' },
+    ];
+    expect(collectContinuousUtterance(list)).toBeNull();
+
+    list.push({ ...seg(3, '新的问题', 3500, 4500), speaker: 'them' });
+    expect(collectContinuousUtterance(list)?.parts).toEqual(['新的问题']);
   });
 });
 

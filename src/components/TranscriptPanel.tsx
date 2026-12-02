@@ -163,19 +163,17 @@ export function TranscriptPanel({
                   >
                     {t.transcript.translateBtn}
                   </button>
-                  {!me && (
-                    <button
-                      className="bubble-ask"
-                      disabled={!answersReady}
-                      title={answersReady ? t.transcript.answerTitle : answersHint}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAsk(s.text);
-                      }}
-                    >
-                      {t.transcript.answerBtn}
-                    </button>
-                  )}
+                  <button
+                    className="bubble-ask"
+                    disabled={!answersReady}
+                    title={answersReady ? t.transcript.answerTitle : answersHint}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAsk(s.text);
+                    }}
+                  >
+                    {t.transcript.answerBtn}
+                  </button>
                 </div>
               </div>
             );

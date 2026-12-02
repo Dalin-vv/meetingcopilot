@@ -33,6 +33,17 @@ export const DEFAULT_APPEND_OPTIONS: AppendOptions = {
   maxSegments: 500,
 };
 
+/** A longer semantic window than bubble merging: pauses may split one ask. */
+export const CONTINUOUS_UTTERANCE_GAP_MS = 7000;
+
+export interface ContinuousUtterance {
+  text: string;
+  parts: string[];
+  segmentIds: number[];
+  startTs: number;
+  endTs: number;
+}
+
 const CJK_RE = /[぀-ヿ㐀-鿿豈-﫿]/;
 
 /**
@@ -118,6 +129,43 @@ export function appendSegment(
   const next = [...list, { ...seg, text }];
   if (next.length > opts.maxSegments) next.splice(0, next.length - opts.maxSegments);
   return next;
+}
+
+/**
+ * Collect the latest uninterrupted speech from the other party. UI bubbles
+ * remain unchanged; this only supplies continuous-answer context. A candidate
+ * speaking, a long silence, or the size caps starts a new semantic turn.
+ */
+export function collectContinuousUtterance(
+  list: readonly TranscriptSegment[],
+  maxGapMs = CONTINUOUS_UTTERANCE_GAP_MS,
+  maxParts = 6,
+  maxChars = 900,
+): ContinuousUtterance | null {
+  const last = list[list.length - 1];
+  if (!last || (last.speaker ?? 'them') !== 'them') return null;
+
+  const picked: TranscriptSegment[] = [last];
+  let chars = last.text.length;
+  for (let i = list.length - 2; i >= 0 && picked.length < maxParts; i--) {
+    const previous = list[i];
+    const newer = picked[0];
+    if ((previous.speaker ?? 'them') !== 'them') break;
+    const gap = newer.startTs - previous.endTs;
+    if (gap < -750 || gap > maxGapMs || chars + previous.text.length > maxChars) break;
+    picked.unshift(previous);
+    chars += previous.text.length;
+  }
+
+  const parts = picked.map((seg) => seg.text.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  return {
+    text: parts.reduce((joined, part) => joinTexts(joined, part), ''),
+    parts,
+    segmentIds: picked.map((seg) => seg.id),
+    startTs: picked[0].startTs,
+    endTs: picked[picked.length - 1].endTs,
+  };
 }
 
 /**
