@@ -241,7 +241,8 @@ export function OnboardingApp() {
       <header className="setup-header">
         <div className="setup-header-top">
           <span className="setup-brand">
-            MeetingCopilot
+            <span className="setup-brand-mark">核</span>
+            <span>语核AI</span>
             {info ? ` · ${t.common.version(info.version, info.platform)}` : ''}
           </span>
           <button className="btn btn-sm" onClick={() => void toggleLang()}>

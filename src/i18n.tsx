@@ -25,7 +25,7 @@ const zh = {
     micStartFail: (msg: string) => `麦克风启动失败: ${msg}`,
     themInputSwitchFail: (msg: string) => `对方音频输入切换失败: ${msg}`,
     translateFail: '（翻译失败）',
-    upgradeNotice: 'MeetingCopilot 现在提供新的配置向导和连接测试。',
+    upgradeNotice: '语核AI 现在提供新的配置向导和连接测试。',
     upgradeCheck: '立即检查配置',
     upgradeSkip: '暂时跳过',
     kbNoText: (name: string) =>
@@ -224,7 +224,7 @@ const zh = {
         title: '2. API Key 是什么',
         lines: [
           'API Key 是你在大模型服务商那边创建的一串凭证，用来证明「这些请求是我发的」，不是你的账号密码。',
-          'MeetingCopilot 自带 Key（BYOK）：Key 由你自己创建、费用由服务商向你收取，本应用不代收任何费用、也没有账号系统。',
+          '语核AI采用自带 Key（BYOK）：Key 由你自己创建、费用由服务商向你收取，本应用不代收任何费用、也没有账号系统。',
           'Key 使用系统凭据服务（Windows DPAPI / macOS 钥匙串）加密后保存在本机，界面上只会显示后 4 位。',
           '请勿把 Key 贴进聊天记录或截图外传；一旦泄露，去服务商控制台删除并重新创建即可。',
         ],
@@ -291,7 +291,7 @@ const zh = {
         ],
       },
       about: {
-        title: '10. 关于 MeetingCopilot',
+        title: '10. 关于语核AI',
         lines: [
           '本地优先的会议 / 面试助手：转写与回答分别连接你自己配置的服务商，没有账号、没有服务器、没有遥测。',
           '设置、会话、简历等数据保存在本机的用户数据目录，卸载默认不会删除。',
@@ -433,12 +433,12 @@ const zh = {
     themeLight: '浅色',
     themeSystem: '跟随系统',
     fontScaleLabel: '答案字号（只影响右栏答案正文）',
-    fontSmall: '小（13px）',
-    fontMedium: '中（16px，默认）',
-    fontLarge: '大（19px）',
+    fontSmall: '小（12.5px）',
+    fontMedium: '中（14px，默认）',
+    fontLarge: '大（17px）',
     otherSection: '其他',
     otherHint:
-      '麦克风开关与多模态切换在标题栏；简历/岗位JD 在右栏「📄简历」「📋JD」按会话导入（支持 docx/pdf）。',
+      '麦克风、纯文本视图、字幕浮窗、隐身与透明度位于顶部「更多工具」；简历/岗位 JD 在右栏按会话导入（支持 docx/pdf）。',
     hotkeyToggle: '呼出/隐藏快捷键',
     hotkeyShot: '截图快捷键（框选截图问答，如 Control+Shift+S）',
     autoLaunch: '开机自动启动',
@@ -467,7 +467,7 @@ const en: Dict = {
     micStartFail: (msg: string) => `Microphone failed to start: ${msg}`,
     themInputSwitchFail: (msg: string) => `Failed to switch the other-party input: ${msg}`,
     translateFail: '(translation failed)',
-    upgradeNotice: 'MeetingCopilot now has a setup wizard and connection tests.',
+    upgradeNotice: 'Yuhé AI now has a setup wizard and connection tests.',
     upgradeCheck: 'Check my setup',
     upgradeSkip: 'Not now',
     kbNoText: (name: string) =>
@@ -672,7 +672,7 @@ const en: Dict = {
         title: '2. What an API key is',
         lines: [
           'An API key is a credential you create in a model provider console. It proves the requests are yours — it is not your account password.',
-          'MeetingCopilot is bring-your-own-key: you create the key, the provider bills you, and this app collects no fee and has no accounts.',
+          'Yuhé AI is bring-your-own-key: you create the key, the provider bills you, and this app collects no fee and has no accounts.',
           'Keys are encrypted with the OS credential store (Windows DPAPI / macOS Keychain) and stored on your machine; the UI only ever shows the last 4 characters.',
           'Never paste a key into a chat or a screenshot. If one leaks, delete it in the provider console and create a new one.',
         ],
@@ -737,7 +737,7 @@ const en: Dict = {
         ],
       },
       about: {
-        title: '10. About MeetingCopilot',
+        title: '10. About Yuhé AI',
         lines: [
           'A local-first meeting and interview copilot: transcription and answers each talk to the provider you configured. No accounts, no server, no telemetry.',
           'Settings, sessions and imported material live in the per-user data folder on this machine and survive an uninstall by default.',
@@ -881,12 +881,12 @@ const en: Dict = {
     themeLight: 'Light',
     themeSystem: 'Follow system',
     fontScaleLabel: 'Answer font size (right pane body only)',
-    fontSmall: 'Small (13px)',
-    fontMedium: 'Medium (16px, default)',
-    fontLarge: 'Large (19px)',
+    fontSmall: 'Small (12.5px)',
+    fontMedium: 'Medium (14px, default)',
+    fontLarge: 'Large (17px)',
     otherSection: 'Other',
     otherHint:
-      'The mic toggle and Text/Vision live in the title bar; import the resume/JD per session via “📄Resume” “📋JD” in the right pane (docx/pdf supported).',
+      'Microphone, text-only view, subtitle HUD, stealth and opacity are under “More tools”; import the resume/JD per session in the right pane (docx/pdf supported).',
     hotkeyToggle: 'Show/hide hotkey',
     hotkeyShot: 'Screenshot hotkey (region screenshot Q&A, e.g. Control+Shift+S)',
     autoLaunch: 'Start at login',

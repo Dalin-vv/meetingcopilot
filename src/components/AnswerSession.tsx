@@ -94,85 +94,90 @@ export function AnswerSession({
   return (
     <section className="pane pane-answer">
       <header className="pane-head session-bar">
-        {editing ? (
-          <input
-            className="session-select"
-            autoFocus
-            value={nameDraft}
-            onChange={(e) => setNameDraft(e.target.value)}
-            onBlur={() => {
-              onRename(currentId, nameDraft);
-              setEditing(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+        <div className="session-main-controls">
+          {editing ? (
+            <input
+              className="session-select"
+              autoFocus
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={() => {
                 onRename(currentId, nameDraft);
                 setEditing(false);
-              } else if (e.key === 'Escape') {
-                setEditing(false);
-              }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  onRename(currentId, nameDraft);
+                  setEditing(false);
+                } else if (e.key === 'Escape') {
+                  setEditing(false);
+                }
+              }}
+            />
+          ) : (
+            <select
+              className="session-select"
+              value={currentId}
+              onChange={(e) => onSwitch(e.target.value)}
+              title={t.answer.switchTitle}
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              setNameDraft(currentName);
+              setEditing(true);
             }}
-          />
-        ) : (
-          <select
-            className="session-select"
-            value={currentId}
-            onChange={(e) => onSwitch(e.target.value)}
-            title={t.answer.switchTitle}
+            title={t.answer.renameTitle}
           >
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          className="btn btn-sm"
-          onClick={() => {
-            setNameDraft(currentName);
-            setEditing(true);
-          }}
-          title={t.answer.renameTitle}
-        >
-          ✎
-        </button>
-        <button className="btn btn-sm" onClick={onNew} title={t.answer.newTitle}>
-          ＋
-        </button>
-        <button className="btn btn-sm" onClick={() => onDelete(currentId)} title={t.answer.deleteTitle}>
-          🗑
-        </button>
-        <button
-          className={resumeChars > 0 ? 'btn btn-sm btn-on' : 'btn btn-sm'}
-          onClick={() => onPickKb('resume')}
-          title={
-            resumeChars > 0
-              ? t.answer.resumeSetTitle(resumeName ?? '', resumeChars)
-              : t.answer.resumeEmptyTitle
-          }
-        >
-          📄{resumeChars > 0 ? resumeName ?? t.answer.resume : t.answer.resume}
-        </button>
-        {resumeChars > 0 && (
-          <button className="btn btn-sm" onClick={() => onClearKb('resume')} title={t.answer.resumeRemoveTitle}>
-            ×
+            ✎
           </button>
-        )}
-        <button
-          className={jdChars > 0 ? 'btn btn-sm btn-on' : 'btn btn-sm'}
-          onClick={() => onPickKb('jd')}
-          title={jdChars > 0 ? t.answer.jdSetTitle(jdName ?? '', jdChars) : t.answer.jdEmptyTitle}
-        >
-          📋{jdChars > 0 ? jdName ?? t.answer.jd : t.answer.jd}
-        </button>
-        {jdChars > 0 && (
-          <button className="btn btn-sm" onClick={() => onClearKb('jd')} title={t.answer.jdRemoveTitle}>
-            ×
+          <button className="btn btn-sm" onClick={onNew} title={t.answer.newTitle}>
+            ＋
           </button>
-        )}
-        <span className="session-spacer" />
-        <button className="btn btn-sm" onClick={onClear} title={t.answer.clearTitle}>
+          <button className="btn btn-sm" onClick={() => onDelete(currentId)} title={t.answer.deleteTitle}>
+            🗑
+          </button>
+        </div>
+        <div className="session-kb-controls">
+          <button
+            className={resumeChars > 0 ? 'btn btn-sm btn-on knowledge-button' : 'btn btn-sm knowledge-button'}
+            onClick={() => onPickKb('resume')}
+            title={
+              resumeChars > 0
+                ? t.answer.resumeSetTitle(resumeName ?? '', resumeChars)
+                : t.answer.resumeEmptyTitle
+            }
+          >
+            <span aria-hidden="true">📄</span>
+            <span className="knowledge-name">{resumeChars > 0 ? resumeName ?? t.answer.resume : t.answer.resume}</span>
+          </button>
+          {resumeChars > 0 && (
+            <button className="btn btn-sm knowledge-remove" onClick={() => onClearKb('resume')} title={t.answer.resumeRemoveTitle}>
+              ×
+            </button>
+          )}
+          <button
+            className={jdChars > 0 ? 'btn btn-sm btn-on knowledge-button' : 'btn btn-sm knowledge-button'}
+            onClick={() => onPickKb('jd')}
+            title={jdChars > 0 ? t.answer.jdSetTitle(jdName ?? '', jdChars) : t.answer.jdEmptyTitle}
+          >
+            <span aria-hidden="true">📋</span>
+            <span className="knowledge-name">{jdChars > 0 ? jdName ?? t.answer.jd : t.answer.jd}</span>
+          </button>
+          {jdChars > 0 && (
+            <button className="btn btn-sm knowledge-remove" onClick={() => onClearKb('jd')} title={t.answer.jdRemoveTitle}>
+              ×
+            </button>
+          )}
+        </div>
+        <button className="btn btn-sm session-clear" onClick={onClear} title={t.answer.clearTitle}>
           {t.answer.clear}
         </button>
       </header>

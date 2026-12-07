@@ -831,133 +831,218 @@ export function App() {
   return (
     <I18nProvider lang={settings?.ui.lang}>
     <div className="app">
-      <header className="titlebar">
-        <span className="brand">MeetingCopilot</span>
-        <div className="titlebar-actions">
-          <button
-            className={capturing ? 'btn btn-live' : 'btn btn-primary'}
-            onClick={() => (capturing ? void stopCapture() : void startCapture())}
-            disabled={asr.phase !== 'ready'}
-            title={
-              captureKindForPlatform(window.mc.platform) === 'loopback'
-                ? capturing
-                  ? t.titlebar.stopTitle
-                  : t.titlebar.startTitle
-                : capturing
-                  ? t.titlebar.stopInputTitle
-                  : t.titlebar.startInputTitle
-            }
-          >
-            {capturing ? t.titlebar.stop : t.titlebar.start}
-          </button>
-          {captureKindForPlatform(window.mc.platform) === 'input' && mics.length > 0 && (
-            <select
-              className="mic-select"
-              value={settings?.audio.themDeviceId ?? ''}
-              onChange={(e) => void selectThemInput(e.target.value)}
-              title={t.titlebar.themDeviceTitle}
-            >
-              <option value="">{t.titlebar.themDeviceDefault}</option>
-              {mics.map((m) => (
-                <option key={m.deviceId} value={m.deviceId}>
-                  {(m.label || t.titlebar.themDeviceDefault).slice(0, 14)}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            className={continuous ? 'btn btn-on' : 'btn'}
-            onClick={() => setContinuous((v) => !v)}
-            title={t.titlebar.continuousTitle}
-          >
-            {t.titlebar.continuous}
-          </button>
-          <button
-            className={settings?.llm.autoTranslate ? 'btn btn-on' : 'btn'}
-            onClick={() => void toggleAutoTranslate()}
-            title={t.titlebar.autoTranslateTitle}
-          >
-            {t.titlebar.autoTranslate(!!settings?.llm.autoTranslate)}
-          </button>
-          <button
-            className={settings?.llm.answerWithVision ? 'btn btn-on' : 'btn'}
-            onClick={() => void toggleAnswerModel()}
-            title={t.titlebar.modelTitle}
-          >
-            {settings?.llm.answerWithVision ? t.titlebar.vision : t.titlebar.textOnly}
-          </button>
-          <button className="btn" onClick={() => void toggleAnswerLang()} title={t.titlebar.answerLangTitle}>
-            {t.titlebar.answerLang(settings?.llm.answerLang === 'english')}
-          </button>
-          <div className="opacity-control">
-            <button
-              className={showOpacity ? 'btn btn-on' : 'btn'}
-              onClick={() => setShowOpacity((visible) => !visible)}
-              title={t.titlebar.opacityTitle}
-            >
-              {t.titlebar.opacity(Math.round((settings?.ui.opacity ?? 0.94) * 100))}
-            </button>
-            {showOpacity && (
-              <div className="opacity-popover">
-                <label htmlFor="window-opacity">{t.titlebar.opacityRangeLabel}</label>
-                <input
-                  id="window-opacity"
-                  type="range"
-                  min="50"
-                  max="100"
-                  step="1"
-                  value={Math.round((settings?.ui.opacity ?? 0.94) * 100)}
-                  onChange={(e) => changeWindowOpacity(Number(e.target.value))}
-                />
-                <span>{Math.round((settings?.ui.opacity ?? 0.94) * 100)}%</span>
-              </div>
-            )}
+      <aside className="sidebar" aria-label={settings?.ui.lang === 'en' ? 'Main navigation' : '主导航'}>
+        <div className="sidebar-brand">
+          <span className="brand-mark" aria-hidden="true">核</span>
+          <span className="brand-copy">
+            <strong>语核AI</strong>
+            <small>智能面试工作台</small>
+          </span>
+        </div>
+        <div className="sidebar-label">{settings?.ui.lang === 'en' ? 'Workspace' : '工作区'}</div>
+        <button
+          className={showSettings || showHealth || showDiagnostics || showHelp ? 'sidebar-item' : 'sidebar-item is-active'}
+          type="button"
+          onClick={closePanels}
+        >
+          <span aria-hidden="true">◈</span>
+          <span>{settings?.ui.lang === 'en' ? 'Live assistant' : '实时助手'}</span>
+        </button>
+        <button
+          className={showSettings ? 'sidebar-item is-active' : 'sidebar-item'}
+          type="button"
+          onClick={() => {
+            const next = !showSettings;
+            closePanels();
+            setShowSettings(next);
+          }}
+        >
+          <span aria-hidden="true">⚙</span>
+          <span>{settings?.ui.lang === 'en' ? 'Settings' : '设置'}</span>
+        </button>
+        <button
+          className={showHelp ? 'sidebar-item is-active' : 'sidebar-item'}
+          type="button"
+          onClick={() => {
+            closePanels();
+            setShowHelp(true);
+          }}
+        >
+          <span aria-hidden="true">?</span>
+          <span>{settings?.ui.lang === 'en' ? 'Help' : '帮助中心'}</span>
+        </button>
+        <div className="sidebar-bottom">
+          <div className="sidebar-note">
+            <span className="sidebar-note-dot" />
+            <div>
+              <strong>{capturing ? (settings?.ui.lang === 'en' ? 'Listening' : '正在聆听') : (settings?.ui.lang === 'en' ? 'Ready' : '准备就绪')}</strong>
+              <small>{settings?.ui.lang === 'en' ? 'Local-first workspace' : '本地优先 · 隐私保护'}</small>
+            </div>
           </div>
-          <button
-            className={micActive ? 'btn btn-live' : 'btn'}
-            onClick={() => void toggleMicCapture()}
-            title={t.titlebar.micTitle}
-          >
-            {micActive ? t.titlebar.micOn : t.titlebar.micOff}
-          </button>
-          {micActive && mics.length > 0 && (
-            <select
-              className="mic-select"
-              value={settings?.audio.micDeviceId ?? ''}
-              onChange={(e) => void selectMic(e.target.value)}
-              title={t.titlebar.micDeviceTitle}
+          <div className="sidebar-license">Apache-2.0 · Open Source</div>
+        </div>
+      </aside>
+      <div className="app-main">
+      <header className="titlebar">
+        <div className="titlebar-actions">
+          <div className="toolbar-group toolbar-primary-actions">
+            <button
+              className={capturing ? 'btn top-action btn-live' : 'btn top-action btn-primary'}
+              onClick={() => (capturing ? void stopCapture() : void startCapture())}
+              disabled={asr.phase !== 'ready'}
+              title={
+                captureKindForPlatform(window.mc.platform) === 'loopback'
+                  ? capturing
+                    ? t.titlebar.stopTitle
+                    : t.titlebar.startTitle
+                  : capturing
+                    ? t.titlebar.stopInputTitle
+                    : t.titlebar.startInputTitle
+              }
             >
-              <option value="">{t.titlebar.micDefault}</option>
-              {mics.map((m) => (
-                <option key={m.deviceId} value={m.deviceId}>
-                  {(m.label || t.titlebar.micDefault).slice(0, 10)}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            className={settings?.ui.stealth ? 'btn btn-on' : 'btn'}
-            onClick={() => void toggleStealth()}
-            title={
-              window.mc.platform === 'darwin'
-                ? t.titlebar.stealthMacTitle
-                : t.titlebar.stealthTitle
-            }
-          >
-            {t.titlebar.stealth(!!settings?.ui.stealth)}
-          </button>
-          <button className="btn" onClick={() => setShowHud((v) => !v)} title={t.titlebar.hudTitle}>
-            HUD
-          </button>
-          <button className="btn" onClick={() => setShowSettings((v) => !v)} title={t.titlebar.settingsTitle}>
-            ⚙
-          </button>
-          <button className="btn" onClick={() => window.mc.hide()} title={t.titlebar.hideTitle}>
-            —
-          </button>
-          <button className="btn btn-close" onClick={() => window.mc.quit()} title={t.titlebar.quitTitle}>
-            ✕
-          </button>
+              <span className="top-action-icon" aria-hidden="true">{capturing ? '■' : '▶'}</span>
+              <span>{capturing ? (settings?.ui.lang === 'en' ? 'Stop' : '停止识别') : (settings?.ui.lang === 'en' ? 'Start' : '开始识别')}</span>
+            </button>
+            <button
+              className={continuous ? 'btn top-action btn-on' : 'btn top-action'}
+              onClick={() => setContinuous((v) => !v)}
+              title={t.titlebar.continuousTitle}
+              aria-pressed={continuous}
+            >
+              <span className="top-action-icon" aria-hidden="true">✦</span>
+              <span>{settings?.ui.lang === 'en' ? 'Auto answer' : 'AI 自动回答'}</span>
+              <span className="top-action-state">{continuous ? (settings?.ui.lang === 'en' ? 'On' : '开') : (settings?.ui.lang === 'en' ? 'Off' : '关')}</span>
+            </button>
+            <button
+              className={settings?.llm.autoTranslate ? 'btn top-action btn-on' : 'btn top-action'}
+              onClick={() => void toggleAutoTranslate()}
+              title={t.titlebar.autoTranslateTitle}
+              aria-pressed={!!settings?.llm.autoTranslate}
+            >
+              <span className="top-action-icon" aria-hidden="true">译</span>
+              <span>{settings?.ui.lang === 'en' ? 'Live translate' : '实时翻译'}</span>
+              <span className="top-action-state">{settings?.llm.autoTranslate ? (settings?.ui.lang === 'en' ? 'On' : '开') : (settings?.ui.lang === 'en' ? 'Off' : '关')}</span>
+            </button>
+            <button className="btn top-action" onClick={() => void toggleAnswerLang()} title={t.titlebar.answerLangTitle}>
+              <span className="top-action-icon" aria-hidden="true">文</span>
+              <span>{settings?.ui.lang === 'en' ? 'Answer' : '回答语言'}</span>
+              <span className="top-action-value">{settings?.llm.answerLang === 'english' ? 'EN' : '中文'}</span>
+            </button>
+          </div>
+
+          <details className="tools-menu">
+            <summary className="btn top-action tools-menu-trigger">
+              <span className="top-action-icon" aria-hidden="true">•••</span>
+              <span>{settings?.ui.lang === 'en' ? 'More tools' : '更多工具'}</span>
+            </summary>
+            <div className="tools-dropdown">
+              <div className="tools-dropdown-title">{settings?.ui.lang === 'en' ? 'Input' : '音频输入'}</div>
+              {captureKindForPlatform(window.mc.platform) === 'input' && mics.length > 0 && (
+                <label className="tools-field">
+                  <span>{settings?.ui.lang === 'en' ? 'Meeting audio' : '会议音频'}</span>
+                  <select
+                    className="mic-select"
+                    value={settings?.audio.themDeviceId ?? ''}
+                    onChange={(e) => void selectThemInput(e.target.value)}
+                    title={t.titlebar.themDeviceTitle}
+                  >
+                    <option value="">{t.titlebar.themDeviceDefault}</option>
+                    {mics.map((m) => (
+                      <option key={m.deviceId} value={m.deviceId}>
+                        {(m.label || t.titlebar.themDeviceDefault).slice(0, 24)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="tools-row">
+                <button
+                  className={micActive ? 'btn tool-button btn-on' : 'btn tool-button'}
+                  onClick={() => void toggleMicCapture()}
+                  title={t.titlebar.micTitle}
+                >
+                  <span aria-hidden="true">🎤</span>
+                  <span>{settings?.ui.lang === 'en' ? 'Microphone input' : '麦克风输入'}</span>
+                  <span className="tool-state">{micActive ? (settings?.ui.lang === 'en' ? 'On' : '开') : (settings?.ui.lang === 'en' ? 'Off' : '关')}</span>
+                </button>
+                {micActive && mics.length > 0 && (
+                  <select
+                    className="mic-select tools-select"
+                    value={settings?.audio.micDeviceId ?? ''}
+                    onChange={(e) => void selectMic(e.target.value)}
+                    title={t.titlebar.micDeviceTitle}
+                  >
+                    <option value="">{t.titlebar.micDefault}</option>
+                    {mics.map((m) => (
+                      <option key={m.deviceId} value={m.deviceId}>
+                        {(m.label || t.titlebar.micDefault).slice(0, 24)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="tools-dropdown-title">{settings?.ui.lang === 'en' ? 'Display' : '显示工具'}</div>
+              <div className="tools-grid">
+                <button
+                  className={!settings?.llm.answerWithVision ? 'btn tool-button btn-on' : 'btn tool-button'}
+                  onClick={() => void toggleAnswerModel()}
+                  title={t.titlebar.modelTitle}
+                >
+                  <span aria-hidden="true">▤</span>
+                  <span>{settings?.ui.lang === 'en' ? 'Text-only view' : '纯文本视图'}</span>
+                  <span className="tool-state">{!settings?.llm.answerWithVision ? (settings?.ui.lang === 'en' ? 'On' : '开') : (settings?.ui.lang === 'en' ? 'Off' : '关')}</span>
+                </button>
+                <button className={showHud ? 'btn tool-button btn-on' : 'btn tool-button'} onClick={() => setShowHud((v) => !v)} title={t.titlebar.hudTitle}>
+                  <span aria-hidden="true">▱</span>
+                  <span>{settings?.ui.lang === 'en' ? 'Subtitle HUD' : '字幕浮窗'}</span>
+                  <span className="tool-state">{showHud ? (settings?.ui.lang === 'en' ? 'On' : '开') : (settings?.ui.lang === 'en' ? 'Off' : '关')}</span>
+                </button>
+                <button
+                  className={settings?.ui.stealth ? 'btn tool-button btn-on' : 'btn tool-button'}
+                  onClick={() => void toggleStealth()}
+                  title={window.mc.platform === 'darwin' ? t.titlebar.stealthMacTitle : t.titlebar.stealthTitle}
+                >
+                  <span aria-hidden="true">◉</span>
+                  <span>{settings?.ui.lang === 'en' ? 'Stealth mode' : '隐身模式'}</span>
+                  <span className="tool-state">{settings?.ui.stealth ? (settings?.ui.lang === 'en' ? 'On' : '开') : (settings?.ui.lang === 'en' ? 'Off' : '关')}</span>
+                </button>
+                <button
+                  className={showOpacity ? 'btn tool-button btn-on' : 'btn tool-button'}
+                  onClick={() => setShowOpacity((visible) => !visible)}
+                  title={t.titlebar.opacityTitle}
+                >
+                  <span aria-hidden="true">◐</span>
+                  <span>{settings?.ui.lang === 'en' ? 'Opacity' : '透明度'}</span>
+                  <span className="tool-state">{Math.round((settings?.ui.opacity ?? 0.94) * 100)}%</span>
+                </button>
+              </div>
+              {showOpacity && (
+                <div className="opacity-popover tools-opacity">
+                  <label htmlFor="window-opacity">{t.titlebar.opacityRangeLabel}</label>
+                  <input
+                    id="window-opacity"
+                    type="range"
+                    min="50"
+                    max="100"
+                    step="1"
+                    value={Math.round((settings?.ui.opacity ?? 0.94) * 100)}
+                    onChange={(e) => changeWindowOpacity(Number(e.target.value))}
+                  />
+                  <span>{Math.round((settings?.ui.opacity ?? 0.94) * 100)}%</span>
+                </div>
+              )}
+            </div>
+          </details>
+
+          <div className="toolbar-group toolbar-window">
+            <button className="btn window-button" onClick={() => window.mc.hide()} title={t.titlebar.hideTitle}>
+              —
+            </button>
+            <button className="btn window-button btn-close" onClick={() => window.mc.quit()} title={t.titlebar.quitTitle}>
+              ✕
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1034,40 +1119,40 @@ export function App() {
       )}
 
       <div className="panes">
-        <TranscriptPanel
-          segments={segments}
-          partials={partials}
-          answersReady={answersReady}
-          answersHint={t.health.answersDisabled}
-          onAsk={(text) => askLlm('segment', text)}
-          onTranslate={translateSegment}
-          onExport={exportCurrentConversation}
-          exportEnabled={!!current && (segments.length > 0 || current.turns.length > 0)}
-          onClear={clearTranscript}
-        />
-        <AnswerSession
-          sessions={sessions}
-          currentId={currentId}
-          turns={current?.turns ?? []}
-          resumeName={current?.resumeName}
-          resumeChars={current?.resumeText?.length ?? 0}
-          jdName={current?.jdName}
-          jdChars={current?.jdText?.length ?? 0}
-          notice={kbNotice}
-          visionReady={visionReady}
-          answersReady={answersReady}
-          answersHint={t.health.answersDisabled}
-          onSwitch={setCurrentId}
-          onNew={createSession}
-          onDelete={deleteSession}
-          onRename={renameSession}
-          onPickKb={(slot) => void pickKb(slot)}
-          onClearKb={clearKb}
-          onCancel={cancelTurn}
-          onClear={() => patchSession(currentIdRef.current, (s) => ({ ...s, turns: [] }))}
-          onFreeAsk={(q) => askLlm('free', q)}
-          onShotAsk={askShot}
-        />
+          <TranscriptPanel
+            segments={segments}
+            partials={partials}
+            answersReady={answersReady}
+            answersHint={t.health.answersDisabled}
+            onAsk={(text) => askLlm('segment', text)}
+            onTranslate={translateSegment}
+            onExport={exportCurrentConversation}
+            exportEnabled={!!current && (segments.length > 0 || current.turns.length > 0)}
+            onClear={clearTranscript}
+          />
+          <AnswerSession
+            sessions={sessions}
+            currentId={currentId}
+            turns={current?.turns ?? []}
+            resumeName={current?.resumeName}
+            resumeChars={current?.resumeText?.length ?? 0}
+            jdName={current?.jdName}
+            jdChars={current?.jdText?.length ?? 0}
+            notice={kbNotice}
+            visionReady={visionReady}
+            answersReady={answersReady}
+            answersHint={t.health.answersDisabled}
+            onSwitch={setCurrentId}
+            onNew={createSession}
+            onDelete={deleteSession}
+            onRename={renameSession}
+            onPickKb={(slot) => void pickKb(slot)}
+            onClearKb={clearKb}
+            onCancel={cancelTurn}
+            onClear={() => patchSession(currentIdRef.current, (s) => ({ ...s, turns: [] }))}
+            onFreeAsk={(q) => askLlm('free', q)}
+            onShotAsk={askShot}
+          />
       </div>
 
       <StatusBar
@@ -1077,6 +1162,7 @@ export function App() {
         health={health ?? undefined}
         onOpenHealth={() => setShowHealth((v) => !v)}
       />
+      </div>
     </div>
     </I18nProvider>
   );

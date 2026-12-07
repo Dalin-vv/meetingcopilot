@@ -522,6 +522,13 @@ export function SettingsPanel({
 
   return (
     <div className="settings">
+      <div className="settings-header">
+        <div>
+          <h2>{t.uiLang === 'zh' ? '设置' : 'Settings'}</h2>
+          <p>{t.uiLang === 'zh' ? '配置语音识别、AI 服务、音频与界面偏好' : 'Configure speech, AI services, audio and appearance'}</p>
+        </div>
+        <button className="btn settings-close" onClick={onClose} aria-label={t.settings.cancel}>×</button>
+      </div>
       {/* ---------------- 常用 ---------------- */}
       <div className="settings-section">{t.settings.commonSection}</div>
       <div className="settings-hint">
